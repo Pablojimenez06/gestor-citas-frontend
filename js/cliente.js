@@ -2,10 +2,13 @@ let todosServicios = [];
 let todasDisponibilidades = [];
 let mesActual, anioActual, diasDisponiblesGlobal;
 
+// Recibe los servicios desde PHP via json_encode y los guarda en memoria
 function inicializarServicios(servicios) {
     todosServicios = servicios;
 }
 
+// Se ejecuta al cambiar el select de profesional
+// Filtra los servicios del profesional seleccionado y carga su disponibilidad
 function filtrarServicios() {
     const profesionalId = parseInt(document.getElementById('profesional_id').value);
     const selectServicio = document.getElementById('servicio_id');
@@ -17,6 +20,7 @@ function filtrarServicios() {
         return;
     }
 
+    // Filtramos del array global solo los servicios del profesional elegido
     const serviciosFiltrados = todosServicios.filter(s => parseInt(s.profesional_id) === profesionalId);
 
     if (serviciosFiltrados.length === 0) {
@@ -33,6 +37,8 @@ function filtrarServicios() {
     cargarDisponibilidadProfesional(profesionalId);
 }
 
+// Llama a la API para obtener los días y horas disponibles del profesional
+// async/await permite esperar la respuesta sin bloquear el navegador
 async function cargarDisponibilidadProfesional(profesionalId) {
     const token = document.getElementById('token').value;
     const res = await fetch('http://127.0.0.1:8000/api/disponibilidades/' + profesionalId, {
@@ -50,6 +56,7 @@ function generarCalendario() {
     mesActual = hoy.getMonth();
     anioActual = hoy.getFullYear();
 
+    // Extraemos solo los números de día (1=Lunes...7=Domingo) de la disponibilidad
     const diasDisponibles = todasDisponibilidades.map(d => parseInt(d.dia_semana));
 
     let html = '<div class="card mt-3"><div class="card-body">';
@@ -77,10 +84,11 @@ function renderCalendario(mes, anio, diasDisponibles) {
     document.getElementById('titulo-mes').textContent = nombresMes[mes] + ' ' + anio;
 
     const primerDia = new Date(anio, mes, 1);
-    const ultimoDia = new Date(anio, mes + 1, 0);
+    const ultimoDia = new Date(anio, mes + 1, 0); // Día 0 del mes siguiente = último día del mes actual
     const hoy = new Date();
     hoy.setHours(0,0,0,0);
 
+    // getDay() devuelve 0=Domingo...6=Sábado, lo convertimos a 0=Lunes...6=Domingo
     let diaInicio = primerDia.getDay();
     diaInicio = diaInicio === 0 ? 6 : diaInicio - 1;
 
@@ -94,7 +102,7 @@ function renderCalendario(mes, anio, diasDisponibles) {
     <div style="text-align:center;font-weight:bold;padding:8px;background:#212529;color:white;border-radius:4px;">Dom</div>
     `;
 
-    // Celdas vacías al inicio
+    // Celdas vacías para alinear el primer día en su columna correcta
     for (let i = 0; i < diaInicio; i++) {
         html += `<div></div>`;
     }
@@ -102,18 +110,22 @@ function renderCalendario(mes, anio, diasDisponibles) {
     for (let dia = 1; dia <= ultimoDia.getDate(); dia++) {
         const fecha = new Date(anio, mes, dia);
         fecha.setHours(0,0,0,0);
+
+        // getDay() devuelve 0 para domingo, lo convertimos a 7 para mantener el estándar ISO
         let diaSemana = fecha.getDay();
         diaSemana = diaSemana === 0 ? 7 : diaSemana;
 
         const disponible = diasDisponibles.includes(diaSemana);
         const pasado = fecha < hoy;
-        const fechaStr = anio + '-' + String(mes+1).padStart(2,'0') + '-' + String(dia).padStart(2,'0');
 
+        // Formato YYYY-MM-DD que espera el backend
+        const fechaStr = anio + '-' + String(mes+1).padStart(2,'0') + '-' + String(dia).padStart(2,'0');
         const estiloBase = `text-align:center;padding:10px 4px;border-radius:6px;font-weight:bold;font-size:14px;`;
 
         if (pasado) {
             html += `<div style="${estiloBase}color:#ccc;background:#f9f9f9;">${dia}</div>`;
         } else if (disponible) {
+            // Los días disponibles son clicables y llaman a seleccionarDia()
             html += `<div style="${estiloBase}background:#198754;color:white;cursor:pointer;"
                         onmouseover="this.style.background='#146c43'"
                         onmouseout="this.style.background='#198754'"
@@ -133,6 +145,7 @@ function renderCalendario(mes, anio, diasDisponibles) {
     document.getElementById('horarios-container').innerHTML = '';
 }
 
+// Navega entre meses sumando o restando 1 al mes actual
 function cambiarMes(delta) {
     mesActual += delta;
     if (mesActual > 11) { mesActual = 0; anioActual++; }
@@ -140,24 +153,26 @@ function cambiarMes(delta) {
     renderCalendario(mesActual, anioActual, diasDisponiblesGlobal);
 }
 
+// Se ejecuta al hacer clic en un día disponible del calendario
 async function seleccionarDia(fecha, diaSemana, td) {
     document.getElementById('fecha').value = fecha;
 
-    // Resetear color días disponibles
+    // Resetea el color de todos los días y marca el seleccionado en azul
     document.querySelectorAll('#grid-calendario div[onclick]').forEach(t => {
         t.style.background = '#198754';
         t.style.color = 'white';
     });
     td.style.background = '#0d6efd';
 
-    // Obtener horas ocupadas
+    // Consultamos a la API qué horas ya están reservadas ese día para ese profesional
     const token = document.getElementById('token').value;
     const profesionalId = document.getElementById('profesional_id').value;
     const res = await fetch(`http://127.0.0.1:8000/api/citas-ocupadas/${profesionalId}/${fecha}`, {
         headers: { 'Authorization': 'Bearer ' + token }
     });
-    const horasOcupadas = await res.json();
+    const horasOcupadas = await res.json(); // Ejemplo: ["08:00", "09:00"]
 
+    // Filtramos la disponibilidad solo para el día de la semana seleccionado
     const disponibilidadDia = todasDisponibilidades.filter(d => parseInt(d.dia_semana) === diaSemana);
 
     let html = `<div class="card mt-3"><div class="card-body">`;
@@ -170,15 +185,19 @@ async function seleccionarDia(fecha, diaSemana, td) {
         const horaInicio = d.hora_inicio.substring(0,5);
         const horaFin = d.hora_fin.substring(0,5);
 
+        // Generamos slots de 30 minutos desde hora_inicio hasta hora_fin
         let horaActual = horaInicio;
         while (horaActual < horaFin) {
             if (horasOcupadas.includes(horaActual)) {
+                // Hora ya reservada: botón desactivado
                 html += `<button type="button" class="btn btn-secondary btn-sm" disabled>${horaActual} ✗</button>`;
             } else {
+                // Hora libre: botón seleccionable
                 html += `<button type="button" class="btn btn-outline-success btn-sm horario-btn" 
                             onclick="seleccionarHora('${horaActual}', this)">${horaActual}</button>`;
                 hayHorarios = true;
             }
+            // Sumamos 30 minutos convirtiendo la hora a minutos totales y de vuelta a HH:MM
             const [h, m] = horaActual.split(':').map(Number);
             const totalMin = h * 60 + m + 30;
             horaActual = String(Math.floor(totalMin/60)).padStart(2,'0') + ':' + String(totalMin%60).padStart(2,'0');
@@ -193,9 +212,11 @@ async function seleccionarDia(fecha, diaSemana, td) {
     document.getElementById('horarios-container').innerHTML = html;
 }
 
+// Guarda la hora seleccionada en el campo hidden del formulario
 function seleccionarHora(hora, btn) {
     document.getElementById('hora').value = hora;
 
+    // Desmarca todos los botones y marca el seleccionado en verde
     document.querySelectorAll('.horario-btn').forEach(b => {
         b.classList.remove('btn-success');
         b.classList.add('btn-outline-success');
@@ -205,13 +226,12 @@ function seleccionarHora(hora, btn) {
 }
 
 document.addEventListener('DOMContentLoaded', function() {
-    // Listener del select de profesional
     const selectProfesional = document.getElementById('profesional_id');
     if (selectProfesional) {
         selectProfesional.addEventListener('change', filtrarServicios);
     }
 
-    // Alertas que desaparecen tras 7 segundos
+    // Las alertas de éxito y error desaparecen con fadeout tras 7 segundos
     setTimeout(function() {
         const alertaError = document.getElementById('alerta-error');
         const alertaOk = document.getElementById('alerta-ok');
